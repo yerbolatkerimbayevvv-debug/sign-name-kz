@@ -12,6 +12,23 @@
 | Запись жестов для обучения | https://yerbolatkerimbayevvv-debug.github.io/sign-name-kz/collect.html |
 | Ноутбук обучения в Google Colab | https://colab.research.google.com/github/yerbolatkerimbayevvv-debug/sign-name-kz/blob/main/training/train_colab.ipynb |
 
+## Результаты обучения
+
+Модель YOLOv5n обучена 100 эпох на собственных кадрах: по 200 на букву (для Р — 300), 85% кадров на обучение, 15% на проверку, плюс кадры без букв.
+
+| Метрика на проверочных кадрах | Значение |
+|---|---|
+| Precision | 0,987 |
+| Recall | 0,996 |
+| mAP@0.5 | 0,995 |
+| mAP@0.5:0.95 | 0,916 |
+
+![Матрица ошибок](training/results/confusion_matrix.png)
+
+![Графики обучения](training/results/results.png)
+
+Проверочные кадры сняты в той же записи, что и обучающие (тот же человек, фон и свет), поэтому в других условиях точность будет ниже этих цифр. Остальные графики и таблица по эпохам — в папке `training/results`.
+
 ## Как это работает
 
 1. **Запись жестов.** На странице `collect.html` каждая буква записывается с веб-камеры. Рамку вокруг руки ставит MediaPipe Hand Landmarker, поэтому размечать кадры вручную не нужно. Результат — архив в формате YOLOv5: изображения, файлы разметки и `data.yaml`.
@@ -46,7 +63,9 @@ js/core.js                  разбор ответа YOLOv5, NMS, накопл�
 js/app.js                   камера, запуск модели, интерфейс распознавания
 js/collect.js               запись кадров, авторазметка, сборка архива
 js/zip.js                   сборщик zip-архива
-model/best.onnx             обученная модель (появляется после обучения)
+model/best.onnx             обученная модель для страницы
+model/best.pt               те же веса в формате PyTorch
+training/results/           графики и метрики обучения
 training/train_colab.ipynb  обучение YOLOv5 и экспорт в ONNX
 tests/                      проверки логики
 ```
