@@ -28,7 +28,10 @@
     done: false,
     conf: 0.5,
     ms: 0,          // сглаженное время распознавания одного кадра
-    failed: false
+    failed: false,
+    model: 'loading', // loading | ready | missing | error
+    camError: false,
+    camStarting: false
   };
   var acc = C.createAccumulator({ holdMs: 700 });
 
@@ -176,6 +179,7 @@
       '<p>Файл уже есть на этом компьютере?</p>' +
       '<button type="button" class="primary" data-act="pick">Выбрать best.onnx</button>'
     );
+    state.model = 'missing';
     setStatus('err', 'Нет файла модели');
   }
 
@@ -201,6 +205,7 @@
   function modelError(e) {
     console.error('Модель не загрузилась:', e);
     state.session = null;
+    state.model = 'error';
     if (!window.ort) {
       setStatus('err', 'Не загрузилась библиотека распознавания');
       showStage('<h2>Не загрузилась библиотека распознавания</h2>' +
@@ -219,20 +224,41 @@
     try {
       state.session = await createSession(buffer);
       state.failed = false;
+      state.model = 'ready';
       setStatus('ok', 'Модель готова');
-      hideStage();
-      if (!state.camOn) startCamera();
+      if (state.camError) cameraMessage(); else hideStage();
+      if (!state.camOn && !state.camError) startCamera();
     } catch (e) {
       modelError(e);
     }
+  }
+
+  // Скачивает модель и показывает, сколько уже загружено: файл около 7 МБ.
+  async function fetchModel(url) {
+    var resp = await fetch(url, { cache: 'no-cache' });
+    if (!resp.ok) return null;
+    if (!resp.body || !resp.body.getReader) return await resp.arrayBuffer();
+    var reader = resp.body.getReader();
+    var chunks = [];
+    var received = 0;
+    for (;;) {
+      var step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      received += step.value.length;
+      setStatus('wait', 'Загружаю модель: ' + (received / 1048576).toFixed(1).replace('.', ',') + ' МБ');
+    }
+    var out = new Uint8Array(received);
+    var pos = 0;
+    for (var i = 0; i < chunks.length; i++) { out.set(chunks[i], pos); pos += chunks[i].length; }
+    return out.buffer;
   }
 
   async function loadModelFromSite() {
     if (!window.ort) { modelError(new Error('ort')); return; }
     var buffer = null;
     try {
-      var resp = await fetch(MODEL_URL, { cache: 'no-cache' });
-      if (resp.ok) buffer = await resp.arrayBuffer();
+      buffer = await fetchModel(MODEL_URL);
     } catch (e) {
       buffer = null; // страница открыта как файл или нет сети — предложим выбрать файл
     }
@@ -251,6 +277,8 @@
         '<p>Браузер даёт камеру только страницам по https или на localhost. Откройте страницу по ссылке GitHub Pages.</p>');
       return;
     }
+    if (state.camStarting || state.camOn) return;
+    state.camStarting = true;
     try {
       var stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
@@ -261,15 +289,21 @@
       view.width = video.videoWidth || 640;
       view.height = video.videoHeight || 480;
       state.camOn = true;
-      if (state.session) hideStage();
+      state.camError = false;
+      if (state.model === 'loading' || state.model === 'ready') hideStage();
     } catch (e) {
       console.error('Камера:', e);
-      if (state.session) {
-        showStage('<h2>Нет доступа к камере</h2>' +
-          '<p>Разрешите камеру для этой страницы (значок в адресной строке) и закройте программы, которые её занимают.</p>' +
-          '<button type="button" class="primary" data-act="camera">Включить камеру</button>');
-      }
+      state.camError = true;
+      if (state.model === 'loading' || state.model === 'ready') cameraMessage();
     }
+    state.camStarting = false;
+  }
+
+  function cameraMessage() {
+    showStage('<h2>Нет доступа к камере</h2>' +
+      '<p>Разрешите камеру для этой страницы (значок в адресной строке) и закройте программы, которые её занимают. ' +
+      'Если страница открыта внутри другого приложения, откройте её в обычном браузере, например в Chrome.</p>' +
+      '<button type="button" class="primary" data-act="camera">Включить камеру</button>');
   }
 
   // ---------- распознавание ----------
@@ -368,6 +402,7 @@
   showGlyph(null, 0, false);
   renderLoop();
   inferLoop();
+  startCamera();
   loadModelFromSite();
 
   // Для автоматической проверки страницы
